@@ -1,10 +1,20 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import axios from 'axios';
 import './App.css';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8080').replace(/\/$/, '');
+
+// The free server sleeps when idle and can take a minute or more to wake up
+const api = axios.create({ baseURL: API_BASE_URL, timeout: 180000 });
+const SLOW_AFTER_MS = 8000;
+
+const errorMessage = (err, fallback) => {
+  if (err.code === 'ECONNABORTED') return 'The server took too long to reply. Please try again in a minute.';
+  if (!err.response) return 'Could not reach the server. Please try again in a minute.';
+  return fallback;
+};
 
 function App() {
   const [file, setFile] = useState(null);
@@ -15,7 +25,17 @@ function App() {
   const [extractedText, setExtractedText] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [step, setStep] = useState(0);
+  const [slow, setSlow] = useState(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!loading) return undefined;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [loading]);
 
   const handleDrop = (e) => {
     e.preventDefault();
@@ -34,13 +54,13 @@ function App() {
     try {
       setLoading(true);
       setLoadingAction('Uploading document...');
-      const res = await axios.post(`${API_BASE_URL}/api/document/upload`, formData);
+      const res = await api.post(`/api/document/upload`, formData);
       setDocId(res.data);
       setStep(1);
       toast.success('File uploaded successfully!');
     } catch (err) {
       console.error(err);
-      toast.error('Failed to upload file');
+      toast.error(errorMessage(err, 'Failed to upload file'), { autoClose: 6000 });
     } finally {
       setLoading(false);
       setLoadingAction('');
@@ -56,13 +76,13 @@ function App() {
       setLoading(true);
       setLoadingAction('Extracting text from document...');
       setSummary('');
-      const res = await axios.post(`${API_BASE_URL}/api/document/extract-text/${docId}`);
+      const res = await api.post(`/api/document/extract-text/${docId}`);
       setExtractedText(res.data);
       setStep(2);
       toast.success('Text extracted successfully!');
     } catch (err) {
       console.error(err);
-      toast.error('Failed to extract text');
+      toast.error(errorMessage(err, 'Failed to extract text'), { autoClose: 6000 });
     } finally {
       setLoading(false);
       setLoadingAction('');
@@ -78,13 +98,13 @@ function App() {
       setLoading(true);
       setLoadingAction('AI is summarizing your document...');
       setExtractedText('');
-      const res = await axios.post(`${API_BASE_URL}/api/document/summarize/${docId}`);
+      const res = await api.post(`/api/document/summarize/${docId}`);
       setSummary(res.data);
       setStep(3);
       toast.success('Summary generated!');
     } catch (err) {
       console.error(err);
-      toast.error('Failed to summarize document');
+      toast.error(errorMessage(err, 'Failed to summarize document'), { autoClose: 6000 });
     } finally {
       setLoading(false);
       setLoadingAction('');
@@ -261,6 +281,7 @@ function App() {
             <div className="loading-card">
               <div className="loading-pulse" />
               <p className="loading-text">{loadingAction}</p>
+              {slow && <p className="action-desc">The server may be waking up. This can take a minute or two.</p>}
             </div>
           </div>
         )}
